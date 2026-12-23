@@ -1,6 +1,9 @@
+import asyncio
+import contextlib
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 
 import httpx
 from faststream import AckPolicy, FastStream
@@ -25,8 +28,21 @@ logger = logging.getLogger('consumer')
 ATTEMPT_HEADER = 'x-attempt'
 
 broker = make_broker()
-app = FastStream(broker)
 http = httpx.AsyncClient(timeout=settings.webhook_timeout)
+
+
+@contextlib.asynccontextmanager
+async def lifespan() -> AsyncIterator[None]:
+    await broker.connect()
+    await declare_topology(broker)
+    try:
+        yield
+    finally:
+        await http.aclose()
+        await engine.dispose()
+
+
+app = FastStream(broker, lifespan=lifespan)
 
 
 @broker.subscriber(new_queue, exchange, ack_policy=AckPolicy.MANUAL)
@@ -47,6 +63,7 @@ async def handle_payment(message: RabbitMessage) -> None:
             await reschedule(payment_id, attempt, exc)
         except Exception:
             logger.exception('Cannot reschedule payment %s, requeueing', payment_id)
+            await asyncio.sleep(1)  # не сжигать лимит доставок мгновенно
             await message.nack(requeue=True)
             return
     await message.ack()  # только после обработки или надёжной переотправки
@@ -72,15 +89,3 @@ async def reschedule(payment_id: uuid.UUID, attempt: int, error: Exception) -> N
             persist=True,
             timeout=5,
         )
-
-
-@app.on_startup
-async def setup() -> None:
-    await broker.connect()
-    await declare_topology(broker)
-
-
-@app.after_shutdown
-async def teardown() -> None:
-    await http.aclose()
-    await engine.dispose()

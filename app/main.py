@@ -6,8 +6,9 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Security
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Security
 from fastapi.security import APIKeyHeader
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -23,7 +24,7 @@ api_key_header = APIKeyHeader(name='X-API-Key', auto_error=False)
 
 
 def require_api_key(key: Annotated[str | None, Security(api_key_header)]) -> None:
-    if key is None or not secrets.compare_digest(key.encode(), settings.api_key.encode()):
+    if key is None or not secrets.compare_digest(key.encode(), settings.api_key.get_secret_value().encode()):
         raise HTTPException(401, 'Invalid or missing API key')
 
 
@@ -48,11 +49,26 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title='Payment processing service',
     lifespan=lifespan,
-    dependencies=[Depends(require_api_key)],
 )
+payments = APIRouter(prefix='/api/v1/payments', dependencies=[Depends(require_api_key)])
 
 
-@app.post('/api/v1/payments', status_code=202, response_model=PaymentAccepted)
+@app.get('/health')
+async def health() -> dict[str, str]:
+    return {'status': 'ok'}
+
+
+@app.get('/health/ready')
+async def ready(session: SessionDep) -> dict[str, str]:
+    # RabbitMQ не проверяется намеренно: без него API продолжает принимать платежи
+    try:
+        await session.execute(text('SELECT 1'))
+    except Exception:
+        raise HTTPException(503, 'Database unavailable') from None
+    return {'status': 'ok'}
+
+
+@payments.post('', status_code=202, response_model=PaymentAccepted)
 async def post_payment(
     data: PaymentCreate,
     session: SessionDep,
@@ -62,28 +78,27 @@ async def post_payment(
         payment = await create_payment(session, data, idempotency_key)
     except IdempotencyConflict:
         raise HTTPException(409, 'Idempotency-Key reused with a different request body') from None
-    return PaymentAccepted(
-        payment_id=payment.id,
-        status=payment.status,
-        created_at=payment.created_at,
-    )
+    return PaymentAccepted(payment_id=payment.id, status=payment.status, created_at=payment.created_at)
 
 
-@app.get('/api/v1/payments/{payment_id}', response_model=PaymentDetails)
+@payments.get('/{payment_id}', response_model=PaymentDetails)
 async def get_payment(payment_id: uuid.UUID, session: SessionDep) -> PaymentDetails:
-    payment = await session.get(Payment, payment_id)
-    if payment is None:
+    p = await session.get(Payment, payment_id)
+    if p is None:
         raise HTTPException(404, 'Payment not found')
     return PaymentDetails(
-        payment_id=payment.id,
-        amount=payment.amount,
-        currency=payment.currency,
-        description=payment.description,
-        metadata=payment.meta,
-        status=payment.status,
-        idempotency_key=payment.idempotency_key,
-        webhook_url=payment.webhook_url,
-        created_at=payment.created_at,
-        processed_at=payment.processed_at,
-        webhook_delivered_at=payment.webhook_delivered_at,
+        payment_id=p.id,
+        amount=p.amount,
+        currency=p.currency,
+        description=p.description,
+        metadata=p.meta,
+        status=p.status,
+        idempotency_key=p.idempotency_key,
+        webhook_url=p.webhook_url,
+        created_at=p.created_at,
+        processed_at=p.processed_at,
+        webhook_delivered_at=p.webhook_delivered_at,
     )
+
+
+app.include_router(payments)

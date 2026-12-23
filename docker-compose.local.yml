@@ -1,0 +1,21 @@
+# Только инфраструктура: API и consumer запускаются на хосте через uv
+name: payments-local  # свои контейнеры и тома, отдельно от docker-compose.yml
+
+services:
+  postgres:
+    extends:
+      file: docker-compose.yml
+      service: postgres
+    ports:
+      - "6432:5432"
+
+  rabbitmq:
+    extends:
+      file: docker-compose.yml
+      service: rabbitmq
+    ports:
+      - "5672:5672"
+
+volumes:
+  pgdata:
+  rabbitdata:

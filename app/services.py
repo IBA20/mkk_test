@@ -48,7 +48,8 @@ async def create_payment(session: AsyncSession, data: PaymentCreate, key: str) -
             return payment
 
         existing = await session.scalar(select(Payment).where(Payment.idempotency_key == key))
-        assert existing is not None
+        if existing is None:
+            raise RuntimeError('Idempotency conflict, but the payment was not found')
         if existing.request_hash != digest:
             raise IdempotencyConflict
         return existing

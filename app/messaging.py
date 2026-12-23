@@ -5,7 +5,14 @@ consumer --ошибка--> payments.retry.N (TTL) --dead-letter--> payments -> p
 consumer --попытки исчерпаны / reject--> payments.dlx -> payments.dlq
 """
 
-from faststream.rabbit import Channel, ExchangeType, RabbitBroker, RabbitExchange, RabbitQueue
+from faststream.rabbit import (
+    Channel,
+    ExchangeType,
+    QueueType,
+    RabbitBroker,
+    RabbitExchange,
+    RabbitQueue,
+)
 
 from app.config import settings
 
@@ -17,9 +24,14 @@ dlx = RabbitExchange('payments.dlx', type=ExchangeType.DIRECT, durable=True)
 
 new_queue = RabbitQueue(
     ROUTING_KEY,
+    queue_type=QueueType.QUORUM,  # только quorum-очередь считает повторные доставки
     durable=True,
     routing_key=ROUTING_KEY,
-    arguments={'x-dead-letter-exchange': dlx.name, 'x-dead-letter-routing-key': DLQ_NAME},
+    arguments={
+        'x-dead-letter-exchange': dlx.name,
+        'x-dead-letter-routing-key': DLQ_NAME,
+        'x-delivery-limit': settings.delivery_limit,
+    },
 )
 dlq = RabbitQueue(DLQ_NAME, durable=True, routing_key=DLQ_NAME)
 
@@ -29,7 +41,12 @@ def retry_delay_ms(attempt: int) -> int:
 
 
 def retry_queue(attempt: int) -> RabbitQueue:
-    """Отдельная очередь на каждую задержку: так TTL не блокирует голову очереди."""
+    """Отдельная очередь на каждую задержку: так TTL не блокирует голову очереди.
+
+    Задержка входит в имя намеренно: аргументы существующей очереди изменить нельзя,
+    и при фиксированном имени смена задержки вызвала бы PRECONDITION_FAILED.
+    Старые очереди после смены настроек удаляются вручную, когда опустеют.
+    """
     delay = retry_delay_ms(attempt)
     return RabbitQueue(
         f'payments.retry.{delay}ms',
