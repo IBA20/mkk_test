@@ -6,7 +6,8 @@ services:
   postgres:
     image: postgres:16-alpine
     env_file: .env
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 3s
@@ -15,8 +16,10 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     hostname: rabbitmq  # постоянное имя узла, иначе очереди теряются при пересоздании
-    ports: ["15672:15672"]
-    volumes: [rabbitdata:/var/lib/rabbitmq]
+    ports:
+     - "15672:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
@@ -26,23 +29,28 @@ services:
     <<: *app
     command: alembic upgrade head
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres:
+        condition: service_healthy
 
   api:
     <<: *app
     ports: ["8000:8000"]
     restart: unless-stopped
     depends_on:
-      migrate: {condition: service_completed_successfully}
-      rabbitmq: {condition: service_healthy}
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
 
   consumer:
     <<: *app
     command: faststream run app.consumer:app
     restart: unless-stopped
     depends_on:
-      migrate: {condition: service_completed_successfully}
-      rabbitmq: {condition: service_healthy}
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
 
   # демо-приёмник вебхуков: /ok отвечает 200, /fail — 500
   webhook:

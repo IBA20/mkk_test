@@ -37,7 +37,6 @@ class Payment(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     currency: Mapped[Currency] = mapped_column(_enum(Currency, 'currency'))
     description: Mapped[str] = mapped_column(String(1000))
-    # имя `metadata` занято SQLAlchemy, поэтому атрибут называется `meta`
     meta: Mapped[dict[str, Any]] = mapped_column('metadata', default=dict, server_default=text("'{}'::jsonb"))
     status: Mapped[PaymentStatus] = mapped_column(_enum(PaymentStatus, 'payment_status'), default=PaymentStatus.PENDING)
     idempotency_key: Mapped[str] = mapped_column(String(255), unique=True)
@@ -64,7 +63,6 @@ class OutboxEvent(Base):
     payload: Mapped[dict[str, Any]]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     published_at: Mapped[datetime | None]
-    # не раньше этого времени событие можно взять: и аренда relay, и backoff
     available_at: Mapped[datetime] = mapped_column(server_default=func.now())
     attempts: Mapped[int] = mapped_column(default=0, server_default=text('0'))
     failed_at: Mapped[datetime | None]
