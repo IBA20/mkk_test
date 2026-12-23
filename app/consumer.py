@@ -28,7 +28,7 @@ logger = logging.getLogger('consumer')
 ATTEMPT_HEADER = 'x-attempt'
 
 broker = make_broker()
-http = httpx.AsyncClient(timeout=settings.webhook_timeout)
+http_client = httpx.AsyncClient(timeout=settings.webhook_timeout)
 
 
 @contextlib.asynccontextmanager
@@ -38,7 +38,7 @@ async def lifespan() -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await http.aclose()
+        await http_client.aclose()
         await engine.dispose()
 
 
@@ -56,7 +56,7 @@ async def handle_payment(message: RabbitMessage) -> None:
         return
 
     try:
-        await process_payment(payment_id, http)
+        await process_payment(payment_id, http_client)
     except Exception as exc:
         logger.warning('Payment %s: attempt %s failed: %r', payment_id, attempt, exc)
         try:

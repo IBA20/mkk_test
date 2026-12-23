@@ -45,7 +45,7 @@ async def claim_batch() -> list[OutboxEvent]:
     return list(events)
 
 
-async def save(ids: list[uuid.UUID], **values: Any) -> None:
+async def save_outbox_events(ids: list[uuid.UUID], **values: Any) -> None:
     async with Session.begin() as session:
         await session.execute(update(OutboxEvent).where(OutboxEvent.id.in_(ids)).values(**values))
 
@@ -67,7 +67,7 @@ async def publish_batch(broker: RabbitBroker) -> int:
             attempts = event.attempts + 1
             exhausted = attempts >= settings.max_attempts
             logger.error('Outbox event %s: attempt %s failed: %r', event.id, attempts, exc)
-            await save(
+            await save_outbox_events(
                 [event.id],
                 attempts=attempts,
                 last_error=repr(exc)[:1000],
@@ -76,10 +76,10 @@ async def publish_batch(broker: RabbitBroker) -> int:
             )
         except Exception:
             # брокер недоступен: попытки не расходуем, отпускаем остаток пачки
-            await save([e.id for e in events[index:]], available_at=func.now() + RETRY_PAUSE)
+            await save_outbox_events([e.id for e in events[index:]], available_at=func.now() + RETRY_PAUSE)
             raise
         else:
-            await save([event.id], published_at=func.now())
+            await save_outbox_events([event.id], published_at=func.now())
     return len(events)
 
 

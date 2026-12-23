@@ -83,21 +83,21 @@ async def post_payment(
 
 @payments.get('/{payment_id}', response_model=PaymentDetails)
 async def get_payment(payment_id: uuid.UUID, session: SessionDep) -> PaymentDetails:
-    p = await session.get(Payment, payment_id)
-    if p is None:
+    payment = await session.get(Payment, payment_id)
+    if payment is None:
         raise HTTPException(404, 'Payment not found')
     return PaymentDetails(
-        payment_id=p.id,
-        amount=p.amount,
-        currency=p.currency,
-        description=p.description,
-        metadata=p.meta,
-        status=p.status,
-        idempotency_key=p.idempotency_key,
-        webhook_url=p.webhook_url,
-        created_at=p.created_at,
-        processed_at=p.processed_at,
-        webhook_delivered_at=p.webhook_delivered_at,
+        payment_id=payment.id,
+        amount=payment.amount,
+        currency=payment.currency,
+        description=payment.description,
+        metadata=payment.meta,
+        status=payment.status,
+        idempotency_key=payment.idempotency_key,
+        webhook_url=payment.webhook_url,
+        created_at=payment.created_at,
+        processed_at=payment.processed_at,
+        webhook_delivered_at=payment.webhook_delivered_at,
     )
 
 
